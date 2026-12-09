@@ -31,8 +31,21 @@ object IdealoSource {
     private const val PARALLEL_HISTORY_REQUESTS = 10
 
     suspend fun fetchDeals(context: Context, categories: Set<IdealoCategory>, productLimit: Int): List<IdealoProduct> {
-        val queries = DealsQueryPlanner.plan(categories, productLimit)
-        return parse(HiddenBrowser.runOnPage(context, DEALS_URL, extractionScript(queries, productLimit), TIMEOUT_MILLIS))
+        val script = extractionScript(DealsQueryPlanner.plan(categories, productLimit), productLimit)
+        var json = HiddenBrowser.runOnPage(context, DEALS_URL, script, TIMEOUT_MILLIS)
+        var products = parse(json)
+        // Seen on the installed app: every history refused while a fresh WebView profile got them all.
+        // Stale idealo cookies are the only difference, so they are cleared and the scan retried once.
+        if (products.isNotEmpty() && products.all { it.history.isEmpty() }) {
+            Log.w(TAG, "no price history at all, clearing idealo cookies and retrying")
+            HiddenBrowser.clearSiteData()
+            json = HiddenBrowser.runOnPage(context, DEALS_URL, script, TIMEOUT_MILLIS)
+            products = parse(json)
+            if (products.isNotEmpty() && products.all { it.history.isEmpty() }) {
+                throw IllegalStateException("historiques de prix refusés (${JSONObject(json).optString("lastFailure")})")
+            }
+        }
+        return products
     }
 
     /**
@@ -47,10 +60,23 @@ object IdealoSource {
         return """
             (async () => {
               // Some products answer with an empty body: each one is read on its own and skipped on failure.
+              // The last failed answer is reported: without it an empty history is silent.
+              let lastFailure = '';
               const readJson = async url => {
-                const response = await fetch(url);
-                const text = response.ok ? await response.text() : '';
-                try { return text ? JSON.parse(text) : null; } catch (error) { return null; }
+                // A network error on one request must not reject the whole Promise.all (and the scan).
+                let response, text;
+                try {
+                  response = await fetch(url);
+                  text = await response.text();
+                } catch (error) {
+                  lastFailure = 'network ' + String(error);
+                  return null;
+                }
+                try {
+                  if (response.ok && text) return JSON.parse(text);
+                } catch (error) { /* reported below */ }
+                lastFailure = 'HTTP ' + response.status + ' ' + text.slice(0, 120).replace(/\s+/g, ' ');
+                return null;
               };
               const byId = {};
               let failedQueries = 0;
@@ -75,7 +101,7 @@ object IdealoSource {
                   entry.history = ((history && history.data) || []).map(point => [point.x, point.y]);
                 }));
               }
-              Bridge.onResult(JSON.stringify({ title: document.title, products: entries, failedQueries }));
+              Bridge.onResult(JSON.stringify({ title: document.title, products: entries, failedQueries, lastFailure }));
             })().catch(error => Bridge.onResult(JSON.stringify({ error: String(error), title: document.title })));
         """.trimIndent()
     }
@@ -134,23 +160,33 @@ object IdealoSource {
         val root = JSONObject(json)
         if (root.has("error")) throw IllegalStateException("idealo: ${root.getString("error")} (page « ${root.optString("title")} »)")
         val products = root.getJSONArray("products")
-        Log.i(TAG, "${products.length()} products read, ${root.optInt("failedQueries")} failed deal requests")
-        return (0 until products.length()).map { index ->
-            val product = products.getJSONObject(index)
-            val id = product.getString("id")
-            val history = product.getJSONArray("history")
-            IdealoProduct(
-                id = id,
-                name = product.getString("name"),
-                productUrl = product.getString("url"),
-                imageUrl = product.getString("imageUrl"),
-                currentPriceCents = product.getLong("currentPrice"),
-                idealoDiscountPercent = product.optInt("discountRate"),
-                history = (0 until history.length()).map { pointIndex ->
+        val withoutHistory = (0 until products.length()).count { (products.getJSONObject(it).optJSONArray("history")?.length() ?: 0) == 0 }
+        Log.i(TAG, "${products.length()} products read, $withoutHistory without price history, ${root.optInt("failedQueries")} failed deal requests, last failure: ${root.optString("lastFailure")}")
+        // Product by product: a missing field (no image, no title) skips that product only, not the whole scan.
+        return (0 until products.length()).mapNotNull { index ->
+            runCatching { parseProduct(products.getJSONObject(index)) }
+                .onFailure { Log.w(TAG, "idealo product #$index unreadable, skipped: $it") }
+                .getOrNull()
+        }
+    }
+
+    private fun parseProduct(product: JSONObject): IdealoProduct {
+        val id = product.getString("id")
+        val history = product.optJSONArray("history") ?: org.json.JSONArray()
+        return IdealoProduct(
+            id = id,
+            name = product.getString("name"),
+            productUrl = product.optString("url").ifEmpty { "https://www.idealo.fr/prix/$id.html" },
+            imageUrl = product.optString("imageUrl"),
+            currentPriceCents = product.getLong("currentPrice"),
+            idealoDiscountPercent = product.optInt("discountRate"),
+            // An unreadable history point is skipped (and logged) instead of failing the whole scan.
+            history = (0 until history.length()).mapNotNull { pointIndex ->
+                runCatching {
                     val point = history.getJSONArray(pointIndex)
                     PricePoint(LocalDate.parse(point.getString(0)).toEpochDay(), point.getLong(1))
-                },
-            )
-        }
+                }.onFailure { Log.w(TAG, "idealo product $id: unreadable history point skipped: $it") }.getOrNull()
+            },
+        )
     }
 }

@@ -1,7 +1,7 @@
 # SUIVI — Vrais bons plans (app compagnon idealo)
 
 ## 🧭 Ligne directrice
-_MAJ 2026-11-25_ — **v1.3** : partage d'un produit depuis l'app idealo (verdict + revente) et ouverture des bons plans dans l'app idealo ; validé sur le Redmi en debug (Garmin Instinct 2X : -29 %, vrai bon plan). Prochaine priorité : retours d'usage (partage réel depuis l'app idealo, précision revente).
+_MAJ 2026-12-08_ — **v1.3** + correctifs de l'audit 2026-12-08, 2 passes (prix Vinted, liens idealo déguisés, Bridge WebView protégé par jeton, images bornées, données corrompues, notifications ; passe 2 : scan idealo robuste aux coupures réseau et aux produits incomplets, prix avec espace insécable, partage plus fiable), non publiés. Build debug OK, 43 tests verts. Prochaine priorité : vérifier sur le Redmi (revente Vinted, scan complet, partage idealo) puis commit + release v1.4 par la session principale.
 
 ## ✅ Fait
 - [x] Projet Gradle (template AlcoLimit : AGP 9.1.1, Kotlin 2.1.20, Compose BOM 2025.01, WorkManager)
@@ -33,6 +33,24 @@ _MAJ 2026-11-25_ — **v1.3** : partage d'un produit depuis l'app idealo (verdic
 - [x] Maquette « Prix de revente » : `prototype/resale/fetch_resale.py` (récupère les données) + `index.html` (servir avec `python -m http.server 8790` dans ce dossier) — médiane des annonces qui correspondent, accessoires / autres produits écartés, gain estimé, boutons Vinted / Leboncoin / eBay vendus
 
 ## ⏳ Reste à faire
+- [x] Audit 2026-12-08 : prix Vinted « 45,00 € » lus 0 € → titre complet envoyé, premier montant avant « € » (`ResaleEstimator.firstPriceCents`, test avec « 45,00 € », « 45 € », « 45.00 € »)
+- [x] Audit 2026-12-08 : `https://evil.com#.idealo.fr` accepté → hôte lu avec `java.net.URI` (`SharedLink`, test ajouté)
+- [x] Audit 2026-12-08 : `Bridge` WebView → jeton secret par chargement + script lancé seulement sur le site demandé (`HiddenBrowser`)
+- [x] Audit 2026-12-08 : `RemoteImage` → délais de 10 s, 5 Mo max, décodage réduit à 512 px
+- [x] Audit 2026-12-08 : `ScanStore` corrompu → ignoré sans plantage ; `Deal.listFromJson` lit entrée par entrée
+- [x] Audit 2026-12-08 : `DealNotifier` ne marque plus comme notifiés les bons plans au-delà des 5 affichés
+- [x] Audit 2026-12-08 : Ledenicheur / idealo : prix `null` ou date illisible → seule l'entrée est écartée (log), pas toute l'étape
+- [x] Audit 2026-12-08 : doublons de clés dans la liste → `distinctBy { it.key }` ; `autorun` limité aux builds debug
+- [x] **Audit 2026-12-08 — passe 2** (relecture des correctifs + changements non commités `HiddenBrowser`/`IdealoSource`) :
+  - Contrôle de site `HiddenBrowser` : `www.`/`m.` et redirections internes OK (comparaison sur les 2 derniers labels) ; le contrôle est refait au moment d'exécuter le script (une navigation vers un autre site pouvait démarrer pendant les 3 s d'attente). Limite : un site qui redirige vers un autre domaine (ex. page de consentement externe) finit en délai dépassé au lieu d'une erreur immédiate — aucun cas connu.
+  - idealo : une seule requête `fetch` en erreur réseau (sur ~400) faisait échouer tout le scan via `Promise.all` → `readJson` attrape l'erreur.
+  - idealo : un produit sans `imageUrl`/`url` (clé absente du JSON) faisait échouer tout le scan → lecture produit par produit, champs optionnels.
+  - Prix Vinted : `\s` ne reconnaît pas l'espace insécable avant « € » ; dans ce cas le titre entier était lu et tous ses chiffres collés (« Jeu 2 … 45,00 € » → prix absurde) → regex acceptant U+00A0/U+202F, et `null` si « € » sans montant lisible (test ajouté).
+  - Partage : `getStringExtra` renvoie null pour un texte stylé → `getCharSequenceExtra` (borné à 10 000 caractères) ; le produit partagé fermé ne revient plus à la recréation de l'activité (thème, mort du processus), texte sauvegardé dans `onSaveInstanceState`.
+  - Réglage batterie : plantage possible si la ROM n'a pas l'écran de demande → repli sur la liste d'optimisation.
+  - Build OK, 43 tests verts. Non testé sur téléphone.
+- [ ] Audit 2026-12-08 : à tester sur le Redmi (revente Vinted réelle, scan idealo + Ledenicheur, partage depuis idealo), puis commit + release
+- [ ] **BUG « aucun bon plan » (2026-11-25)** : sur l'app installée, les 181 historiques idealo reviennent vides → aucun candidat, rien affiché, aucune erreur. La version debug (profil WebView neuf) lit tout (33 bons plans). Piste : cookies anti-bot périmés. Correctif codé (non vérifié, téléphone débranché) : si tous les historiques sont vides → effacer cookies/stockage WebView + 1 nouvel essai, sinon erreur visible avec la réponse HTTP (`lastFailure`)
 - [ ] Retour de Floran sur la recherche et les filtres (tap adb impossible : option sécurité USB désactivée)
 - [ ] Dealabs : vérifier une vraie erreur de prix récente (aucune < 48 h lors des tests)
 - [x] Retour de Floran sur la maquette « Prix de revente » : nom de base + capacité, couleur ignorée, objets rares acceptés

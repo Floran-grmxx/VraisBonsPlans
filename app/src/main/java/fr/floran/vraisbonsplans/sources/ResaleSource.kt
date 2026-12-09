@@ -40,10 +40,13 @@ object ResaleSource {
         (() => {
           const items = [];
           document.querySelectorAll('a[data-testid${'$'}="--overlay-link"][title]').forEach(link => {
-            // Title attribute: "<name>, Marque: X, État: Y, <price> €, <price with buyer fees> €"
-            const parts = link.getAttribute('title').split(',').map(part => part.trim());
-            const price = parts.find(part => /€${'$'}/.test(part));
-            if (!price) return;
+            // Title attribute: "<name>, Marque: X, État: Y, <price> €, <price with buyer fees> €".
+            // Prices may hold a decimal comma ("45,00 €"): the whole title is sent and the first
+            // amount before "€" is read in Kotlin (ResaleEstimator.firstPriceCents).
+            const fullTitle = link.getAttribute('title');
+            if (!fullTitle.includes('€')) return;
+            const parts = fullTitle.split(',').map(part => part.trim());
+            const price = fullTitle;
             const condition = (parts.find(part => part.startsWith('État')) || '').split(':').slice(1).join(':').trim();
             items.push({ title: parts[0], price: price, url: link.href, condition: condition });
           });
@@ -111,7 +114,7 @@ object ResaleSource {
         val array = JSONArray(json)
         return (0 until array.length()).mapNotNull { index ->
             val item = array.getJSONObject(index)
-            val priceCents = ResaleEstimator.parsePriceCents(item.optString("price")) ?: return@mapNotNull null
+            val priceCents = ResaleEstimator.firstPriceCents(item.optString("price")) ?: return@mapNotNull null
             ResaleListing(site.label, item.optString("title"), priceCents, item.optString("url"), item.optString("condition"))
         }
     }

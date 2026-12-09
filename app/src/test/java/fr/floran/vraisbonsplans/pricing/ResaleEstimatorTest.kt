@@ -81,4 +81,24 @@ class ResaleEstimatorTest {
         assertEquals(20_000L, ResaleEstimator.parsePriceCents("200"))
         assertNull(ResaleEstimator.parsePriceCents("Prix inconnu"))
     }
+
+    @Test
+    fun `vinted prices are read with a decimal comma, a dot or no decimals`() {
+        assertEquals(4_500L, ResaleEstimator.firstPriceCents("Jeu Catan, Marque: Kosmos, État: Très bon état, 45,00 €, 47,95 €"))
+        assertEquals(4_500L, ResaleEstimator.firstPriceCents("Jeu Catan, Marque: Kosmos, État: Bon état, 45 €, 47,95 €"))
+        assertEquals(4_500L, ResaleEstimator.firstPriceCents("Jeu Catan, Marque: Kosmos, État: Bon état, 45.00 €, 47.95 €"))
+        assertEquals(123_450L, ResaleEstimator.firstPriceCents("Vélo, Marque: B'Twin, État: Bon état, 1 234,50 €, 1 290,00 €"))
+        assertEquals(4_500L, ResaleEstimator.firstPriceCents("Lot 2, 45 €"))
+        assertEquals(20_000L, ResaleEstimator.firstPriceCents("200"))
+        assertEquals(123_450L, ResaleEstimator.parsePriceCents("1.234,50 €"))
+        assertNull(ResaleEstimator.firstPriceCents("Prix inconnu"))
+    }
+
+    @Test
+    fun `vinted prices with no-break spaces are read and an unreadable euro amount gives null`() {
+        assertEquals(4_500L, ResaleEstimator.firstPriceCents("Jeu 2, Marque: X, État: Bon, 45,00 €, 47,95 €"))
+        assertEquals(123_450L, ResaleEstimator.firstPriceCents("Vélo, État: Bon, 1 234,50 €"))
+        // Digits elsewhere in the title must never be glued into a price.
+        assertNull(ResaleEstimator.firstPriceCents("Jeu 2, Marque: X, État: Bon, €"))
+    }
 }

@@ -256,7 +256,8 @@ fun MainScreen(isBatteryUnrestricted: Boolean, sharedText: String?, onSharedDism
         }
 
         val allDeals = result?.deals.orEmpty()
-        val deals = filter.apply(allDeals)
+        // Duplicate keys crash LazyColumn: keep the first deal of each key.
+        val deals = filter.apply(allDeals).distinctBy { it.key }
         if (allDeals.isNotEmpty() && deals.isEmpty()) {
             item { Text("Aucun bon plan avec ces filtres.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
@@ -277,7 +278,7 @@ fun MainScreen(isBatteryUnrestricted: Boolean, sharedText: String?, onSharedDism
             )
         }
 
-        val dealsToVerify = filter.apply(result?.dealsToVerify.orEmpty())
+        val dealsToVerify = filter.apply(result?.dealsToVerify.orEmpty()).distinctBy { it.key }
         if (dealsToVerify.isNotEmpty()) {
             item {
                 Spacer(Modifier.size(8.dp))

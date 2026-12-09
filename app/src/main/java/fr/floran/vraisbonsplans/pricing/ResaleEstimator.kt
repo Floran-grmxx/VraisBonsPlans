@@ -136,10 +136,36 @@ object ResaleEstimator {
         return if (sorted.size % 2 == 1) sorted[middle] else (sorted[middle - 1] + sorted[middle]) / 2
     }
 
-    /** "1 916,90 €", "190.00 €" or "200" → cents; null when no amount can be read. */
+    /**
+     * "1 916,90 €", "190.00 €", "1.234,50 €" or "200" → cents; null when no amount can be read.
+     * The last "," or "." is the decimal separator only when 1 or 2 digits follow it;
+     * every other separator groups thousands.
+     */
     fun parsePriceCents(text: String): Long? {
-        val cleaned = text.replace(Regex("[^0-9,.]"), "").replace(',', '.')
-        val amount = cleaned.toDoubleOrNull() ?: return null
+        val cleaned = text.replace(Regex("[^0-9,.]"), "")
+        if (cleaned.none { it.isDigit() }) return null
+        val lastSeparator = cleaned.indexOfLast { it == ',' || it == '.' }
+        val decimalDigits = if (lastSeparator >= 0) cleaned.length - lastSeparator - 1 else 0
+        val normalized = if (lastSeparator >= 0 && decimalDigits in 1..2) {
+            cleaned.substring(0, lastSeparator).filter { it.isDigit() } + "." + cleaned.substring(lastSeparator + 1)
+        } else {
+            cleaned.filter { it.isDigit() }
+        }
+        val amount = normalized.toDoubleOrNull() ?: return null
         return Math.round(amount * 100)
     }
+
+    /** First amount followed by "€" ("45,00 €", "45 €", "45.00 €"), so a Vinted title such as
+     *  "Jeu, Marque: X, État: Bon, 45,00 €, 47,95 €" gives the seller price, not the one with fees.
+     *  Text without "€" (Leboncoin sends "200") is read as a whole. */
+    fun firstPriceCents(text: String): Long? {
+        val match = PRICE_WITH_EURO.find(text)
+            // A "€" with no readable amount: reading the whole title would glue every digit together.
+            ?: return if ('€' in text) null else parsePriceCents(text)
+        return parsePriceCents(match.groupValues[1])
+    }
+
+    // Formatted French prices may use no-break spaces before "€" (U+00A0, U+202F), which \s does not match.
+    private val PRICE_WITH_EURO =
+        Regex("""(\d{1,3}(?:[ \u00A0\u202F.]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)[\s\u00A0\u202F]*€""")
 }

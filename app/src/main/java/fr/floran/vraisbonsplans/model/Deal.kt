@@ -77,7 +77,10 @@ data class Deal(
         fun listFromJson(text: String?): List<Deal> {
             if (text.isNullOrEmpty()) return emptyList()
             val array = JSONArray(text)
-            return (0 until array.length()).map { fromJson(array.getJSONObject(it)) }
+            // Entry by entry: one unreadable deal is skipped instead of losing the whole list.
+            return (0 until array.length()).mapNotNull { index ->
+                runCatching { fromJson(array.getJSONObject(index)) }.getOrNull()
+            }
         }
 
         private fun JSONObject.optStringOrNull(name: String): String? =

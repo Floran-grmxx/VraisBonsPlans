@@ -91,11 +91,15 @@ object LedenicheurSource {
     private fun lowestOfferOverTime(offers: List<JSONObject>): List<PricePoint> {
         val currentPriceByShop = mutableMapOf<Long, Long>()
         val lowestByDay = sortedMapOf<Long, Long>()
-        offers.sortedBy { it.getString("date") }.forEach { offer ->
-            val shopId = offer.getLong("shopId")
-            if (offer.optBoolean("active", true)) currentPriceByShop[shopId] = offer.getLong("price")
+        offers.sortedBy { it.optString("date") }.forEach { offer ->
+            // A null price or malformed date skips this offer only, not the whole Ledenicheur step.
+            val day = runCatching { Instant.parse(offer.getString("date")).atZone(PARIS).toLocalDate().toEpochDay() }
+                .getOrNull() ?: return@forEach
+            val shopId = if (offer.isNull("shopId")) return@forEach else offer.optLong("shopId")
+            val active = offer.optBoolean("active", true)
+            if (active && offer.isNull("price")) return@forEach
+            if (active) currentPriceByShop[shopId] = offer.getLong("price")
             else currentPriceByShop.remove(shopId)
-            val day = Instant.parse(offer.getString("date")).atZone(PARIS).toLocalDate().toEpochDay()
             currentPriceByShop.values.minOrNull()?.let { lowestByDay[day] = it }
         }
         return lowestByDay.map { (day, price) -> PricePoint(day, price) }

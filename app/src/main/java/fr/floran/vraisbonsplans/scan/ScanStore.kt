@@ -1,6 +1,7 @@
 package fr.floran.vraisbonsplans.scan
 
 import android.content.Context
+import android.util.Log
 import fr.floran.vraisbonsplans.model.Deal
 import org.json.JSONArray
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +22,7 @@ data class ScanResult(
 /** Last scan result plus the notified / ignored product keys, persisted in SharedPreferences. */
 object ScanStore {
 
+    private const val TAG = "ScanStore"
     private const val PREFERENCES_NAME = "scan"
     private const val KEY_FINISHED_AT = "finished_at"
     private const val KEY_DEALS = "deals"
@@ -66,7 +68,12 @@ object ScanStore {
         }
     }
 
-    private fun load(context: Context): ScanResult? {
+    /** Corrupted saved data must not crash the app at every launch: it is treated as no result. */
+    private fun load(context: Context): ScanResult? = runCatching { loadOrThrow(context) }
+        .onFailure { Log.w(TAG, "saved scan result unreadable, ignored", it) }
+        .getOrNull()
+
+    private fun loadOrThrow(context: Context): ScanResult? {
         val preferences = preferences(context)
         val finishedAt = preferences.getLong(KEY_FINISHED_AT, 0L)
         if (finishedAt == 0L) return null
@@ -81,16 +88,18 @@ object ScanStore {
         )
     }
 
-    private fun readKeys(context: Context, preferenceKey: String): Set<String> {
+    private fun readKeys(context: Context, preferenceKey: String): Set<String> = readKeyList(context, preferenceKey).toSet()
+
+    /** Saved keys in insertion order; an unreadable list is treated as empty. */
+    private fun readKeyList(context: Context, preferenceKey: String): List<String> = runCatching {
         val array = JSONArray(preferences(context).getString(preferenceKey, "[]"))
-        return (0 until array.length()).map { array.getString(it) }.toSet()
-    }
+        (0 until array.length()).map { array.getString(it) }
+    }.getOrDefault(emptyList())
 
     /** Keeps insertion order so the oldest keys are dropped first. */
     private fun appendKeys(context: Context, preferenceKey: String, keys: Collection<String>) {
-        val array = JSONArray(preferences(context).getString(preferenceKey, "[]"))
         val merged = LinkedHashSet<String>().apply {
-            (0 until array.length()).forEach { add(array.getString(it)) }
+            addAll(readKeyList(context, preferenceKey))
             addAll(keys)
         }.toList().takeLast(MAXIMUM_REMEMBERED_KEYS)
         preferences(context).edit().putString(preferenceKey, JSONArray(merged).toString()).apply()

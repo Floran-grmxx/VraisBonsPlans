@@ -19,6 +19,13 @@ class SharedLinkTest {
     }
 
     @Test
+    fun disguisedHostsAreRejected() {
+        assertNull(SharedLink.idealoUrl("https://evil.com#.idealo.fr"))
+        assertNull(SharedLink.idealoUrl("https://evil.com?.idealo.fr"))
+        assertNull(SharedLink.idealoUrl("https://www.idealo.fr@evil.com/prix/1.html"))
+    }
+
+    @Test
     fun productIdComesFromPrixPath() {
         assertEquals("202650790", SharedLink.productId("https://www.idealo.fr/prix/202650790/garmin.html"))
         assertEquals("201646095", SharedLink.productId("https://www.idealo.fr/prix/201646095.html"))

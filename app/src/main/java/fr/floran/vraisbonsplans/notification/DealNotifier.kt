@@ -62,7 +62,8 @@ object DealNotifier {
                 .build()
             notifications.notify(SUMMARY_NOTIFICATION_ID, summary)
         }
-        return deals
+        // Only the separately notified deals count as notified: the others get their turn next scan.
+        return deals.take(MAXIMUM_SEPARATE_NOTIFICATIONS)
     }
 
     private const val SUMMARY_NOTIFICATION_ID = 1

@@ -2,6 +2,7 @@ package fr.floran.vraisbonsplans
 
 import android.Manifest
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -31,8 +32,13 @@ class MainActivity : ComponentActivity() {
         requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
         ScanScheduler.apply(this, ScanSettingsStore.read(this))
         // "autorun" extra lets a scan be started through adb without touching the screen.
-        if (intent.getBooleanExtra(EXTRA_AUTORUN, false)) ScanScheduler.scanNow(this)
-        readSharedText(intent)
+        // Debug builds only: in release any app could otherwise start scans through this intent.
+        val isDebuggable = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (isDebuggable && intent.getBooleanExtra(EXTRA_AUTORUN, false)) ScanScheduler.scanNow(this)
+        // On recreation (theme change, process death) the launch intent is delivered again:
+        // the saved value is used instead, so a dismissed shared product does not come back.
+        if (savedInstanceState == null) readSharedText(intent)
+        else sharedText = savedInstanceState.getString(STATE_SHARED_TEXT)
         setContent {
             VraisBonsPlansTheme {
                 // Surface gives every Text the theme's content color (black text on dark background otherwise).
@@ -48,8 +54,17 @@ class MainActivity : ComponentActivity() {
         readSharedText(intent)
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_SHARED_TEXT, sharedText)
+    }
+
     private fun readSharedText(intent: Intent) {
-        if (intent.action == Intent.ACTION_SEND) sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
+        // Some apps share styled text (a CharSequence, not a String): getStringExtra would return null.
+        // Capped: a huge shared text would only slow the link search down.
+        if (intent.action == Intent.ACTION_SEND) {
+            sharedText = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.take(MAXIMUM_SHARED_TEXT_LENGTH)
+        }
     }
 
     override fun onResume() {
@@ -59,5 +74,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_AUTORUN = "autorun"
+        private const val STATE_SHARED_TEXT = "shared_text"
+        private const val MAXIMUM_SHARED_TEXT_LENGTH = 10_000
     }
 }

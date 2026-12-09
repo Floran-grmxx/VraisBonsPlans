@@ -19,9 +19,14 @@ object BackgroundSetup {
 
     @SuppressLint("BatteryLife") // The whole point of the app is a periodic background check.
     fun requestBatteryUnrestricted(context: Context) {
-        context.startActivity(
-            Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")),
-        )
+        // Some ROMs have no screen for this request: fall back to the battery optimisation list.
+        runCatching {
+            context.startActivity(
+                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")),
+            )
+        }.onFailure {
+            runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+        }
     }
 
     /** HyperOS hides "Démarrage automatique" in the Security app; falls back to the app settings page. */

@@ -1,5 +1,7 @@
 package fr.floran.vraisbonsplans.sources
 
+import java.net.URI
+
 /** Reads the idealo link out of the text the idealo app shares ("Regarde ce produit… https://…"). */
 object SharedLink {
 
@@ -15,6 +17,7 @@ object SharedLink {
     /** idealo product id of a /prix/{id} link; null for short or tracking links, resolved by the page itself. */
     fun productId(url: String): String? = PRODUCT_ID_PATTERN.find(url)?.groupValues?.get(1)
 
+    // Real URI parsing: "https://evil.com#.idealo.fr" or "https://idealo.fr@evil.com" must not pass as idealo.
     private fun hostOf(url: String): String? =
-        url.substringAfter("://").substringBefore('/').substringBefore('?').substringBefore(':').lowercase().ifEmpty { null }
+        runCatching { URI(url).host }.getOrNull()?.lowercase()?.ifEmpty { null }
 }
